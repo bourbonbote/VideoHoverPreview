@@ -1,0 +1,125 @@
+<h2>存储布局 & API 设计</h2>
+<p class="subtitle">帧文件组织 + 插件 API 端点</p>
+
+<div class="section">
+  <h3>文件存储结构</h3>
+</div>
+
+<div class="mockup">
+  <div class="mockup-header">存储目录树</div>
+  <div class="mockup-body" style="padding:16px;font-family:monospace;font-size:13px;line-height:1.8;color:#ccc;">
+    <div style="color:#aaa;">{配置的存储根路径}/</div>
+    <div style="padding-left:16px;color:#888;">├── <span style="color:#f0a050;">{itemId-1}</span>/</div>
+    <div style="padding-left:32px;color:#666;">│   ├── 001.jpg</div>
+    <div style="padding-left:32px;color:#666;">│   ├── 002.jpg</div>
+    <div style="padding-left:32px;color:#666;">│   ├── ...</div>
+    <div style="padding-left:32px;color:#666;">│   ├── 020.jpg</div>
+    <div style="padding-left:32px;color:#888;">│   └── <span style="color:#888;">meta.json</span></div>
+    <div style="padding-left:16px;color:#888;">├── <span style="color:#f0a050;">{itemId-2}</span>/</div>
+    <div style="padding-left:32px;color:#666;">│   ├── 001.jpg</div>
+    <div style="padding-left:32px;color:#666;">│   └── ...</div>
+    <div style="padding-left:16px;color:#888;">└── <span style="color:#888;">plugin.db</span>  <span style="font-size:11px;color:#666;">← SQLite: itemId → 状态映射</span></div>
+  </div>
+</div>
+
+<div style="display:flex;gap:16px;margin-top:16px;">
+  <div style="flex:1;background:var(--bg-muted,#2a2a3e);border-radius:8px;padding:12px;">
+    <div class="label">meta.json 内容</div>
+    <div style="font-family:monospace;font-size:12px;color:#ccc;margin-top:4px;">
+      {<br>
+      &nbsp;&nbsp;"itemId": "abc123",<br>
+      &nbsp;&nbsp;"generatedAt": "2026-05-01...",<br>
+      &nbsp;&nbsp;"frameCount": 20,<br>
+      &nbsp;&nbsp;"width": 320,<br>
+      &nbsp;&nbsp;"duration": 6720<br>
+      }
+    </div>
+  </div>
+  <div style="flex:1;background:var(--bg-muted,#2a2a3e);border-radius:8px;padding:12px;">
+    <div class="label">plugin.db 表结构</div>
+    <div style="font-family:monospace;font-size:12px;color:#ccc;margin-top:4px;">
+      ItemPreview<br>
+      ─────────<br>
+      ItemId (PK) | varchar<br>
+      Status | int (0=未生成/1=已生成/2=失败)<br>
+      FrameCount | int<br>
+      GeneratedAt | datetime<br>
+      ErrorMsg | text?
+    </div>
+  </div>
+</div>
+
+<div class="section" style="margin-top:24px;">
+  <h3>API 设计</h3>
+</div>
+
+<div class="mockup">
+  <div class="mockup-header">插件 API 端点</div>
+  <div class="mockup-body" style="padding:0;">
+
+    <table style="width:100%;border-collapse:collapse;font-size:13px;">
+      <tr style="background:rgba(255,255,255,.04);">
+        <th style="padding:10px 14px;text-align:left;color:#888;">方法</th>
+        <th style="padding:10px 14px;text-align:left;color:#888;">路径</th>
+        <th style="padding:10px 14px;text-align:left;color:#888;">说明</th>
+      </tr>
+      <tr style="border-bottom:1px solid #222;">
+        <td style="padding:10px 14px;"><span style="background:#4acd6e;color:#000;padding:2px 8px;border-radius:3px;font-size:11px;">GET</span></td>
+        <td style="padding:10px 14px;font-family:monospace;font-size:12px;">/Plugin/VideoHoverPreview/<span style="color:#f0a050;">{itemId}</span>/Frames</td>
+        <td style="padding:10px 14px;color:#aaa;">返回帧图 URL 列表 + 元数据</td>
+      </tr>
+      <tr style="border-bottom:1px solid #222;">
+        <td style="padding:10px 14px;"><span style="background:#4acd6e;color:#000;padding:2px 8px;border-radius:3px;font-size:11px;">GET</span></td>
+        <td style="padding:10px 14px;font-family:monospace;font-size:12px;">/Plugin/VideoHoverPreview/<span style="color:#f0a050;">{itemId}</span>/Frame/<span style="color:#f0a050;">{index}</span></td>
+        <td style="padding:10px 14px;color:#aaa;">返回单帧 JPEG 图片</td>
+      </tr>
+      <tr style="border-bottom:1px solid #222;">
+        <td style="padding:10px 14px;"><span style="background:#4acd6e;color:#000;padding:2px 8px;border-radius:3px;font-size:11px;">GET</span></td>
+        <td style="padding:10px 14px;font-family:monospace;font-size:12px;">/Plugin/VideoHoverPreview/<span style="color:#f0a050;">{itemId}</span>/Status</td>
+        <td style="padding:10px 14px;color:#aaa;">查询预览生成状态</td>
+      </tr>
+      <tr>
+        <td style="padding:10px 14px;"><span style="background:#f0a050;color:#000;padding:2px 8px;border-radius:3px;font-size:11px;">POST</span></td>
+        <td style="padding:10px 14px;font-family:monospace;font-size:12px;">/Plugin/VideoHoverPreview/<span style="color:#f0a050;">{itemId}</span>/Generate</td>
+        <td style="padding:10px 14px;color:#aaa;">手动触发单个视频的预览生成</td>
+      </tr>
+    </table>
+
+  </div>
+</div>
+
+<div class="section" style="margin-top:16px;">
+  <h3>GET /Frames 响应 JSON</h3>
+</div>
+
+<div class="mockup">
+  <div class="mockup-body" style="padding:16px;font-family:monospace;font-size:12px;color:#ccc;line-height:1.6;">
+    {<br>
+    &nbsp;&nbsp;<span style="color:#888;">"itemId":</span> <span style="color:#4acd6e;">"abc123"</span>,<br>
+    &nbsp;&nbsp;<span style="color:#888;">"frameCount":</span> <span style="color:#f0a050;">20</span>,<br>
+    &nbsp;&nbsp;<span style="color:#888;">"frameWidth":</span> <span style="color:#f0a050;">320</span>,<br>
+    &nbsp;&nbsp;<span style="color:#888;">"frameHeight":</span> <span style="color:#f0a050;">180</span>,<br>
+    &nbsp;&nbsp;<span style="color:#888;">"duration":</span> <span style="color:#f0a050;">6720</span>,<br>
+    &nbsp;&nbsp;<span style="color:#888;">"intervalMs":</span> <span style="color:#f0a050;">120</span>,<br>
+    &nbsp;&nbsp;<span style="color:#888;">"frames":</span> [<br>
+    &nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#4acd6e;">"/Plugin/VideoHoverPreview/abc123/Frame/1"</span>,<br>
+    &nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#4acd6e;">"/Plugin/VideoHoverPreview/abc123/Frame/2"</span>,<br>
+    &nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#888;">...</span><br>
+    &nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#4acd6e;">"/Plugin/VideoHoverPreview/abc123/Frame/20"</span><br>
+    &nbsp;&nbsp;]<br>
+    }
+  </div>
+</div>
+
+<div class="pros-cons" style="margin-top:16px;">
+  <div class="pros"><h4>设计要点</h4>
+    <ul>
+      <li>API 路径以 itemId 为维度，与 Emby 媒体 Item 一一对应</li>
+      <li>帧文件名从 001 开始编号，三位补零便于排序</li>
+      <li>meta.json 存生成参数，API 直接读取返回额外字段</li>
+      <li>SQLite 做索引——快速查询状态，避免每次扫描文件系统</li>
+      <li>前端拿到 frames URL 数组后依次请求，预加载完成再轮播</li>
+      <li>Frame/{index} 直接返回 image/jpeg，浏览器可缓存</li>
+    </ul>
+  </div>
+</div>

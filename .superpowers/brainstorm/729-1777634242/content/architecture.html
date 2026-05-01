@@ -1,0 +1,113 @@
+<h2>VideoHoverPreview 插件架构</h2>
+<p class="subtitle">Emby Server 插件 — 四大模块</p>
+
+<div class="section">
+  <h3>整体架构图</h3>
+</div>
+
+<div class="mockup">
+  <div class="mockup-header">Emby Server 进程</div>
+  <div class="mockup-body">
+    <div style="display:flex;flex-direction:column;gap:16px;padding:8px;">
+
+      <div style="display:flex;gap:12px;align-items:stretch;">
+        <div style="flex:1;background:var(--bg-muted, #2a2a3e);border-radius:8px;padding:14px;border-left:3px solid #4a9eff;">
+          <div class="label" style="margin-bottom:6px;">Plugin Entry</div>
+          <div style="font-size:14px;font-weight:600;">VideoHoverPreviewPlugin</div>
+          <div style="font-size:12px;color:var(--text-muted, #888);margin-top:4px;">IPlugin / IHasWebResources<br>注册所有扩展点</div>
+        </div>
+        <div style="flex:1;background:var(--bg-muted, #2a2a3e);border-radius:8px;padding:14px;border-left:3px solid #4acd6e;">
+          <div class="label" style="margin-bottom:6px;">Config</div>
+          <div style="font-size:14px;font-weight:600;">PluginConfiguration</div>
+          <div style="font-size:12px;color:var(--text-muted, #888);margin-top:4px;">存储路径 / 预设 / 帧参数<br>未配置路径时插件禁用</div>
+        </div>
+      </div>
+
+      <div style="display:flex;gap:12px;align-items:stretch;">
+        <div style="flex:1;background:var(--bg-muted, #2a2a3e);border-radius:8px;padding:14px;border-left:3px solid #f0a050;">
+          <div class="label" style="margin-bottom:6px;">Scheduled Task</div>
+          <div style="font-size:14px;font-weight:600;">PreviewGenerationTask</div>
+          <div style="font-size:12px;color:var(--text-muted, #888);margin-top:4px;">IScheduledTask<br>扫描媒体库 → FFmpeg 抽帧<br>定时批量执行</div>
+        </div>
+        <div style="flex:1;background:var(--bg-muted, #2a2a3e);border-radius:8px;padding:14px;border-left:3px solid #e060a0;">
+          <div class="label" style="margin-bottom:6px;">API Controller</div>
+          <div style="font-size:14px;font-weight:600;">PreviewController</div>
+          <div style="font-size:12px;color:var(--text-muted, #888);margin-top:4px;">IServerWebApiController<br>GET /Plugin/VideoHoverPreview/{id}/frames<br>返回帧图 URL 列表</div>
+        </div>
+      </div>
+
+      <div style="background:var(--bg-muted, #2a2a3e);border-radius:8px;padding:14px;border-left:3px solid #8e6ae0;">
+        <div class="label" style="margin-bottom:6px;">Web Resources</div>
+        <div style="font-size:14px;font-weight:600;">hover-preview.js / hover-preview.css</div>
+        <div style="font-size:12px;color:var(--text-muted, #888);margin-top:4px;">IServerWebResourceProvider → 注入到每个 Emby Web 页面<br>DOM 监听: 视频卡片 hover → 请求 API → 创建 Canvas 轮播层</div>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<div class="section" style="margin-top:24px;">
+  <h3>数据流</h3>
+</div>
+
+<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:16px;background:var(--bg-muted, #2a2a3e);border-radius:8px;font-size:13px;">
+  <div style="background:#333;color:#fff;border-radius:6px;padding:8px 14px;text-align:center;">
+    <div>媒体库视频</div>
+    <div style="font-size:11px;color:#aaa;">Media Items</div>
+  </div>
+  <span style="font-size:18px;color:#666;">→</span>
+  <div style="background:#f0a050;color:#000;border-radius:6px;padding:8px 14px;text-align:center;">
+    <div>定时任务</div>
+    <div style="font-size:11px;color:#333;">Scheduled Task</div>
+  </div>
+  <span style="font-size:18px;color:#666;">→</span>
+  <div style="background:#e06060;color:#fff;border-radius:6px;padding:8px 14px;text-align:center;">
+    <div>FFmpeg</div>
+    <div style="font-size:11px;color:#fcc;">抽帧 → JPEG</div>
+  </div>
+  <span style="font-size:18px;color:#666;">→</span>
+  <div style="background:#4acd6e;color:#000;border-radius:6px;padding:8px 14px;text-align:center;">
+    <div>存储目录</div>
+    <div style="font-size:11px;color:#333;">{path}/{itemId}/</div>
+  </div>
+</div>
+
+<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:16px;background:var(--bg-muted, #2a2a3e);border-radius:8px;font-size:13px;margin-top:8px;">
+  <div style="background:#333;color:#fff;border-radius:6px;padding:8px 14px;text-align:center;">
+    <div>鼠标悬停</div>
+    <div style="font-size:11px;color:#aaa;">Hover Event</div>
+  </div>
+  <span style="font-size:18px;color:#666;">→</span>
+  <div style="background:#4a9eff;color:#fff;border-radius:6px;padding:8px 14px;text-align:center;">
+    <div>注入的 JS</div>
+    <div style="font-size:11px;color:#cdd;">Fetch API</div>
+  </div>
+  <span style="font-size:18px;color:#666;">→</span>
+  <div style="background:#8e6ae0;color:#fff;border-radius:6px;padding:8px 14px;text-align:center;">
+    <div>API Controller</div>
+    <div style="font-size:11px;color:#dcc;">返回帧 URL 列表</div>
+  </div>
+  <span style="font-size:18px;color:#666;">→</span>
+  <div style="background:#e060a0;color:#fff;border-radius:6px;padding:8px 14px;text-align:center;">
+    <div>Canvas 轮播层</div>
+    <div style="font-size:11px;color:#fcc;">100-150ms/帧</div>
+  </div>
+</div>
+
+<div class="pros-cons" style="margin-top:24px;">
+  <div class="pros"><h4>关键设计点</h4>
+    <ul>
+      <li>4 个独立模块，各司其职</li>
+      <li>API 返回帧 URL 列表，前端无状态</li>
+      <li>存储路径可配置，未配置时 Scheduled Task 跳过</li>
+      <li>FFmpeg 预设（快速/标准/高质量）控制生成参数</li>
+    </ul>
+  </div>
+  <div class="cons"><h4>依赖项</h4>
+    <ul>
+      <li>FFmpeg 需自行安装（非插件提供）</li>
+      <li>仅 Emby Web 客户端生效</li>
+      <li>首次批量生成耗时较长</li>
+    </ul>
+  </div>
+</div>
