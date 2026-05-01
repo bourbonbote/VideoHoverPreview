@@ -6,9 +6,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Library;
+using MediaBrowser.Model.Logging;
 using MediaBrowser.Model.Tasks;
-using Microsoft.Extensions.Logging;
-using VideoHoverPreview.Api;
 using VideoHoverPreview.Configuration;
 using VideoHoverPreview.Storage;
 
@@ -17,11 +16,7 @@ namespace VideoHoverPreview.Generation;
 public class PreviewGenerationTask : IScheduledTask
 {
     private readonly ILibraryManager _libraryManager;
-    private readonly ILogger<PreviewGenerationTask> _logger;
-
-    private readonly DatabaseManager _database;
-    private readonly FrameExtractor _extractor;
-    private readonly PluginConfiguration _config;
+    private readonly ILogger _logger;
 
     public string Name => "Generate Video Hover Previews";
     public string Key => "VideoHoverPreview";
@@ -30,24 +25,24 @@ public class PreviewGenerationTask : IScheduledTask
 
     public PreviewGenerationTask(
         ILibraryManager libraryManager,
-        ILogger<PreviewGenerationTask> logger)
+        ILogManager logManager)
     {
         _libraryManager = libraryManager;
-        _logger = logger;
+        _logger = logManager.GetLogger("VideoHoverPreview");
 
-        // Emby 4.8 does not support registering custom services in DI,
-        // so we access them through the Plugin singleton
-        var plugin = Plugin.Instance;
-        _database = plugin.Database;
-        _extractor = plugin.Extractor;
-        _config = plugin.PluginConfig;
+        // Emby can't inject custom plugin services; access via Plugin.Instance
     }
 
     public async Task Execute(CancellationToken cancellationToken, IProgress<double> progress)
     {
-        if (!_config.IsEnabled)
+        var plugin = Plugin.Instance;
+        var config = plugin.PluginConfig;
+        var database = plugin.Database;
+        var extractor = plugin.Extractor;
+
+        if (!config.IsEnabled)
         {
-            _logger.LogWarning("Storage path not configured, skipping generation");
+            _logger.Info("Storage path not configured, skipping generation");
             return;
         }
 
@@ -62,7 +57,7 @@ public class PreviewGenerationTask : IScheduledTask
             .ToList();
 
         var total = videos.Count;
-        _logger.LogInformation("Scanning {Count} videos", total);
+        _logger.Info("Scanning {0} videos", total);
 
         for (int i = 0; i < total; i++)
         {
@@ -70,26 +65,26 @@ public class PreviewGenerationTask : IScheduledTask
             var video = videos[i];
             var itemId = video.Id.ToString("N");
 
-            var record = await _database.GetRecordAsync(itemId);
+            var record = await database.GetRecordAsync(itemId);
             if (record is { Status: PreviewStatus.Ready })
             {
                 progress.Report((double)(i + 1) / total);
                 continue;
             }
 
-            _logger.LogInformation("[{I}/{Total}] Generating preview: {Path}", i + 1, total, video.Path);
-            var result = await _extractor.ExtractFramesAsync(itemId, video.Path, _config);
+            _logger.Info("[{0}/{1}] Generating preview: {2}", i + 1, total, video.Path);
+            var result = await extractor.ExtractFramesAsync(itemId, video.Path, config);
 
             if (result.Success)
-                await _database.UpsertStatusAsync(itemId, PreviewStatus.Ready, result.FrameCount);
+                await database.UpsertStatusAsync(itemId, PreviewStatus.Ready, result.FrameCount);
             else
             {
-                _logger.LogWarning("Preview generation failed: {ItemId} - {Error}", itemId, result.Error);
-                await _database.UpsertStatusAsync(itemId, PreviewStatus.Failed, errorMsg: result.Error);
+                _logger.Warn("Preview generation failed: {0} - {1}", itemId, result.Error);
+                await database.UpsertStatusAsync(itemId, PreviewStatus.Failed, errorMsg: result.Error);
             }
             progress.Report((double)(i + 1) / total);
         }
-        _logger.LogInformation("Preview generation task completed");
+        _logger.Info("Preview generation task completed");
     }
 
     public IEnumerable<TaskTriggerInfo> GetDefaultTriggers()

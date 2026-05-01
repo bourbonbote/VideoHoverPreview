@@ -1,25 +1,15 @@
 using System;
-using System.Collections.Generic;
 using System.IO;
 using MediaBrowser.Common.Configuration;
 using MediaBrowser.Common.Plugins;
-using MediaBrowser.Controller.Net;
-using MediaBrowser.Controller.Plugins;
-using MediaBrowser.Model.Logging;
 using MediaBrowser.Model.Plugins;
 using MediaBrowser.Model.Serialization;
-using Microsoft.Extensions.Logging;
-using VideoHoverPreview.Api;
 using VideoHoverPreview.Configuration;
-using VideoHoverPreview.Generation;
-using VideoHoverPreview.Storage;
 
 namespace VideoHoverPreview;
 
-public class Plugin : BasePlugin<PluginConfiguration>, IHasPluginConfiguration, IServerEntryPoint
+public class Plugin : BasePlugin<PluginConfiguration>, IHasPluginConfiguration
 {
-    private readonly IHttpServer _httpServer;
-
     public const string PluginName = "Video Hover Preview";
     public const string PluginGuid = "a1b2c3d4-e5f6-7890-abcd-ef1234567890";
 
@@ -28,51 +18,69 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasPluginConfiguration, 
     public override Guid Id => Guid.Parse(PluginGuid);
 
     public static Plugin Instance { get; private set; } = null!;
+    private readonly IApplicationPaths _appPaths;
 
-    // Service properties for access by other components
-    public StorageManager Storage { get; private set; } = null!;
-    public DatabaseManager Database { get; private set; } = null!;
-    public FfmpegService Ffmpeg { get; private set; } = null!;
-    public FrameExtractor Extractor { get; private set; } = null!;
+    // Lazy-initialized services — Configuration (StoragePath) is not available in constructor
+    private Storage.StorageManager? _storage;
+    private Storage.DatabaseManager? _database;
+    private Generation.FfmpegService? _ffmpeg;
+    private Generation.FrameExtractor? _extractor;
+
+    public Storage.StorageManager Storage => _storage ??= CreateStorage();
+    public Storage.DatabaseManager Database => _database ??= CreateDatabase();
+    public Generation.FfmpegService Ffmpeg => _ffmpeg ??= new Generation.FfmpegService();
+    public Generation.FrameExtractor Extractor => _extractor ??= new Generation.FrameExtractor(Ffmpeg, Storage);
     public PluginConfiguration PluginConfig => Configuration;
 
     public Plugin(
         IApplicationPaths appPaths,
-        IXmlSerializer xmlSerializer,
-        ILogManager logManager,
-        IHttpServer httpServer)
+        IXmlSerializer xmlSerializer)
         : base(appPaths, xmlSerializer)
     {
         Instance = this;
-        _httpServer = httpServer;
+        _appPaths = appPaths;
+        InjectWebScript();
+    }
 
-        var config = Configuration;
-        var storagePath = !string.IsNullOrWhiteSpace(config.StoragePath)
-            ? config.StoragePath
+    private Storage.StorageManager CreateStorage()
+    {
+        var path = !string.IsNullOrWhiteSpace(Configuration.StoragePath)
+            ? Configuration.StoragePath
             : Path.Combine(Path.GetTempPath(), "VideoHoverPreview");
-
-        Storage = new StorageManager(storagePath);
-        Database = new DatabaseManager(storagePath);
-        Database.InitializeAsync().GetAwaiter().GetResult();
-        Ffmpeg = new FfmpegService();
-        Extractor = new FrameExtractor(Ffmpeg, Storage);
+        return new Storage.StorageManager(path);
     }
 
-    public void Run()
+    private Storage.DatabaseManager CreateDatabase()
     {
-        if (_httpServer is Emby.Server.Implementations.HttpServer.HttpListenerHost httpHost)
+        var path = !string.IsNullOrWhiteSpace(Configuration.StoragePath)
+            ? Configuration.StoragePath
+            : Path.Combine(Path.GetTempPath(), "VideoHoverPreview");
+        var db = new Storage.DatabaseManager(path);
+        db.InitializeAsync().GetAwaiter().GetResult();
+        return db;
+    }
+
+    private void InjectWebScript()
+    {
+        try
         {
-            httpHost.AddParts(
-                new[]
-                {
-                    typeof(Api.PreviewService),
-                    typeof(Generation.PreviewGenerationTask)
-                },
-                Array.Empty<IWebSocketListener>());
-        }
-    }
+            // _appPaths.ProgramSystemPath = D:\...\system\
+            var indexPath = Path.Combine(_appPaths.ProgramSystemPath, "dashboard-ui", "index.html");
 
-    public void Dispose()
-    {
+            if (!File.Exists(indexPath)) return;
+
+            var html = File.ReadAllText(indexPath);
+            const string scriptTag = "<script src=\"/Plugin/VideoHoverPreview/Script\"></script>";
+            const string styleTag = "<link rel=\"stylesheet\" href=\"/Plugin/VideoHoverPreview/Style\">";
+
+            if (html.Contains(scriptTag)) return;
+
+            var injected = html.Replace("</head>", $"{scriptTag}\n{styleTag}\n</head>");
+            File.WriteAllText(indexPath, injected);
+        }
+        catch
+        {
+            // Best-effort injection
+        }
     }
 }
