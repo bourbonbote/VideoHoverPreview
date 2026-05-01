@@ -40,6 +40,28 @@ public class PreviewController : ControllerBase
         _config = plugin.PluginConfig;
     }
 
+    [HttpGet("Script")]
+    public IActionResult GetScript()
+    {
+        var assembly = typeof(Plugin).Assembly;
+        var resourceName = $"{assembly.GetName().Name}.Web.hover-preview.js";
+        using var stream = assembly.GetManifestResourceStream(resourceName);
+        if (stream == null) return NotFound();
+        using var reader = new System.IO.StreamReader(stream);
+        return Content(reader.ReadToEnd(), "application/javascript");
+    }
+
+    [HttpGet("Style")]
+    public IActionResult GetStyle()
+    {
+        var assembly = typeof(Plugin).Assembly;
+        var resourceName = $"{assembly.GetName().Name}.Web.hover-preview.css";
+        using var stream = assembly.GetManifestResourceStream(resourceName);
+        if (stream == null) return NotFound();
+        using var reader = new System.IO.StreamReader(stream);
+        return Content(reader.ReadToEnd(), "text/css");
+    }
+
     [HttpGet("{itemId}/Frames")]
     public async Task<IActionResult> GetFrames(string itemId)
     {

@@ -40,6 +40,10 @@
       <HintPath>$(EmbyServerPath)\Microsoft.AspNetCore.Mvc.Abstractions.dll</HintPath>
       <Private>false</Private>
     </Reference>
+    <Reference Include="Microsoft.Net.Http.Headers">
+      <HintPath>$(EmbyServerPath)\Microsoft.Net.Http.Headers.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
   </ItemGroup>
 
   <ItemGroup>
