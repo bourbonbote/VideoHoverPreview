@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.IO;
 using MediaBrowser.Common.Configuration;
 using MediaBrowser.Common.Plugins;
+using MediaBrowser.Controller.Net;
+using MediaBrowser.Controller.Plugins;
 using MediaBrowser.Model.Logging;
 using MediaBrowser.Model.Plugins;
 using MediaBrowser.Model.Serialization;
@@ -14,8 +16,10 @@ using VideoHoverPreview.Storage;
 
 namespace VideoHoverPreview;
 
-public class Plugin : BasePlugin<PluginConfiguration>, IHasPluginConfiguration
+public class Plugin : BasePlugin<PluginConfiguration>, IHasPluginConfiguration, IServerEntryPoint
 {
+    private readonly IHttpServer _httpServer;
+
     public const string PluginName = "Video Hover Preview";
     public const string PluginGuid = "a1b2c3d4-e5f6-7890-abcd-ef1234567890";
 
@@ -35,10 +39,12 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasPluginConfiguration
     public Plugin(
         IApplicationPaths appPaths,
         IXmlSerializer xmlSerializer,
-        ILogManager logManager)
+        ILogManager logManager,
+        IHttpServer httpServer)
         : base(appPaths, xmlSerializer)
     {
         Instance = this;
+        _httpServer = httpServer;
 
         var config = Configuration;
         var storagePath = !string.IsNullOrWhiteSpace(config.StoragePath)
@@ -50,5 +56,23 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasPluginConfiguration
         Database.InitializeAsync().GetAwaiter().GetResult();
         Ffmpeg = new FfmpegService();
         Extractor = new FrameExtractor(Ffmpeg, Storage);
+    }
+
+    public void Run()
+    {
+        if (_httpServer is Emby.Server.Implementations.HttpServer.HttpListenerHost httpHost)
+        {
+            httpHost.AddParts(
+                new[]
+                {
+                    typeof(Api.PreviewService),
+                    typeof(Generation.PreviewGenerationTask)
+                },
+                Array.Empty<IWebSocketListener>());
+        }
+    }
+
+    public void Dispose()
+    {
     }
 }

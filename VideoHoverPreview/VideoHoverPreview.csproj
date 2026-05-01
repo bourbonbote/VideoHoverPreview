@@ -16,6 +16,10 @@
 
   <ItemGroup>
     <!-- Emby server DLLs — reference from Emby installation -->
+    <Reference Include="Emby.Server.Implementations">
+      <HintPath>$(EmbyServerPath)\Emby.Server.Implementations.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
     <Reference Include="MediaBrowser.Common">
       <HintPath>$(EmbyServerPath)\MediaBrowser.Common.dll</HintPath>
       <Private>false</Private>
