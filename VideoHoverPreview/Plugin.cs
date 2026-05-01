@@ -60,27 +60,56 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasPluginConfiguration
         return db;
     }
 
+    public void ResetStorage()
+    {
+        _database?.Dispose();
+        _database = null;
+        _storage = null;
+    }
+
+    public new void SaveConfiguration() => base.SaveConfiguration();
+
     private void InjectWebScript()
     {
         try
         {
-            // _appPaths.ProgramSystemPath = D:\...\system\
-            var indexPath = Path.Combine(_appPaths.ProgramSystemPath, "dashboard-ui", "index.html");
-
+            var webDir = Path.Combine(_appPaths.ProgramSystemPath, "dashboard-ui");
+            var indexPath = Path.Combine(webDir, "index.html");
             if (!File.Exists(indexPath)) return;
 
+            // Write static files from embedded resources
+            WriteEmbeddedResource("Web.hover-preview.js", Path.Combine(webDir, "hover-preview.js"));
+            WriteEmbeddedResource("Web.hover-preview.css", Path.Combine(webDir, "hover-preview.css"));
+
             var html = File.ReadAllText(indexPath);
-            const string scriptTag = "<script src=\"/Plugin/VideoHoverPreview/Script\"></script>";
-            const string styleTag = "<link rel=\"stylesheet\" href=\"/Plugin/VideoHoverPreview/Style\">";
+
+            // Clean up old-style injection if present
+            if (html.Contains("/Plugin/VideoHoverPreview/Script"))
+            {
+                html = html.Replace("<script src=\"/Plugin/VideoHoverPreview/Script\"></script>\n", "")
+                           .Replace("<link rel=\"stylesheet\" href=\"/Plugin/VideoHoverPreview/Style\">\n", "");
+            }
+
+            // Inject script/style tags into index.html
+            const string scriptTag = "<script src=\"/web/hover-preview.js\"></script>";
+            const string styleTag = "<link rel=\"stylesheet\" href=\"/web/hover-preview.css\">";
 
             if (html.Contains(scriptTag)) return;
 
             var injected = html.Replace("</head>", $"{scriptTag}\n{styleTag}\n</head>");
             File.WriteAllText(indexPath, injected);
         }
-        catch
-        {
-            // Best-effort injection
-        }
+        catch { }
+    }
+
+    private void WriteEmbeddedResource(string resourceName, string outputPath)
+    {
+        if (File.Exists(outputPath)) return; // Don't overwrite - users may customize
+        var assembly = GetType().Assembly;
+        var fullName = $"{assembly.GetName().Name}.{resourceName}";
+        using var stream = assembly.GetManifestResourceStream(fullName);
+        if (stream == null) return;
+        using var reader = new StreamReader(stream);
+        File.WriteAllText(outputPath, reader.ReadToEnd());
     }
 }

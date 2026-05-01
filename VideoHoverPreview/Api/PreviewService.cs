@@ -61,6 +61,16 @@ public class GenerateRequest : IReturn<StatusResponse>
     public string ItemId { get; set; } = string.Empty;
 }
 
+// === Config DTOs ===
+[Route("/Plugin/VideoHoverPreview/Config", "GET")]
+public class GetConfigRequest : IReturn<object> { }
+
+[Route("/Plugin/VideoHoverPreview/Config", "POST")]
+public class SetConfigRequest : IReturn<object>
+{
+    public string StoragePath { get; set; } = string.Empty;
+}
+
 // === Frame endpoint DTO ===
 [Route("/Plugin/VideoHoverPreview/{ItemId}/Frame/{Index}", "GET")]
 public class GetFrameRequest : IReturn<byte[]>
@@ -201,6 +211,35 @@ public class PreviewService : BaseApiService
 
         Database.UpsertStatusAsync(request.ItemId, PreviewStatus.Failed, errorMsg: result.Error).GetAwaiter().GetResult();
         return Error(HttpStatusCode.InternalServerError, result.Error ?? "Generation failed");
+    }
+
+    public object Get(GetConfigRequest request)
+    {
+        var config = Plugin.Instance.PluginConfig;
+        return new
+        {
+            storagePath = config.StoragePath,
+            preset = config.Preset.ToString(),
+            frameCount = config.FrameCount,
+            frameWidth = config.FrameWidth,
+            jpegQuality = config.JpegQuality,
+            isEnabled = config.IsEnabled
+        };
+    }
+
+    public object Post(SetConfigRequest request)
+    {
+        var plugin = Plugin.Instance;
+        var config = plugin.PluginConfig;
+        config.StoragePath = request.StoragePath;
+
+        // Persist to XML
+        plugin.SaveConfiguration();
+
+        // Re-initialize storage/database with new path
+        plugin.ResetStorage();
+
+        return new { storagePath = config.StoragePath, isEnabled = config.IsEnabled };
     }
 
     // --- helpers ---

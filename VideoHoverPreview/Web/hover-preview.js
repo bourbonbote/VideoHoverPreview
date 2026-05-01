@@ -118,6 +118,20 @@
     startCarousel(canvas, frames, data, progress, ts);
   }
 
+  function getApiToken() {
+    try {
+      // Try Emby's ApiClient
+      if (window.ApiClient && window.ApiClient._serverInfo && window.ApiClient._serverInfo.AccessToken) {
+        return window.ApiClient._serverInfo.AccessToken;
+      }
+      // Try Emby credentials
+      if (window.credentials && window.credentials.token) {
+        return window.credentials.token;
+      }
+    } catch(e) {}
+    return '';
+  }
+
   // === hover entry ===
   function onCardHover(card) {
     var itemId = getItemId(card);
@@ -128,8 +142,14 @@
     var timeout = new Promise(function (_, reject) {
       setTimeout(function () { reject(new Error('timeout')); }, LOAD_TIMEOUT);
     });
-    var fetchPromise = fetch('/Plugin/VideoHoverPreview/' + itemId + '/Frames', { signal: controller.signal })
-      .then(function (r) { return r.ok ? r.json() : Promise.reject(); });
+    var token = getApiToken();
+    var headers = {};
+    if (token) { headers['X-Emby-Token'] = token; }
+
+    var fetchPromise = fetch('/Plugin/VideoHoverPreview/' + itemId + '/Frames', {
+      signal: controller.signal,
+      headers: headers
+    }).then(function (r) { return r.ok ? r.json() : Promise.reject(); });
 
     Promise.race([fetchPromise, timeout])
       .then(function (data) {
