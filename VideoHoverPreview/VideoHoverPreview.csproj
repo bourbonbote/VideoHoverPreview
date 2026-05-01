@@ -14,17 +14,16 @@
 
   <ItemGroup>
     <!-- Emby server DLLs — reference from Emby installation -->
-    <!-- IMPORTANT: The actual DLL name is MediaBrowser.Controller.dll NOT MediaBrowser.Server.Core.dll -->
     <Reference Include="MediaBrowser.Common">
-      <HintPath>D:\embyserver-win-x64-4.8.11.0\system\MediaBrowser.Common.dll</HintPath>
+      <HintPath>$(EmbyServerPath)\MediaBrowser.Common.dll</HintPath>
       <Private>false</Private>
     </Reference>
     <Reference Include="MediaBrowser.Controller">
-      <HintPath>D:\embyserver-win-x64-4.8.11.0\system\MediaBrowser.Controller.dll</HintPath>
+      <HintPath>$(EmbyServerPath)\MediaBrowser.Controller.dll</HintPath>
       <Private>false</Private>
     </Reference>
     <Reference Include="MediaBrowser.Model">
-      <HintPath>D:\embyserver-win-x64-4.8.11.0\system\MediaBrowser.Model.dll</HintPath>
+      <HintPath>$(EmbyServerPath)\MediaBrowser.Model.dll</HintPath>
       <Private>false</Private>
     </Reference>
   </ItemGroup>
