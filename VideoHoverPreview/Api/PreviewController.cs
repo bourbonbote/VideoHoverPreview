@@ -16,24 +16,28 @@ namespace VideoHoverPreview.Api;
 [ApiController]
 public class PreviewController : ControllerBase
 {
+    private readonly ILibraryManager _libraryManager;
+    private readonly ILogger<PreviewController> _logger;
+
     private readonly StorageManager _storage;
     private readonly DatabaseManager _database;
     private readonly FrameExtractor _extractor;
     private readonly PluginConfiguration _config;
-    private readonly ILibraryManager _libraryManager;
-    private readonly ILogger<PreviewController> _logger;
 
     public PreviewController(
-        StorageManager storage, DatabaseManager database,
-        FrameExtractor extractor, PluginConfiguration config,
-        ILibraryManager libraryManager, ILogger<PreviewController> logger)
+        ILibraryManager libraryManager,
+        ILogger<PreviewController> logger)
     {
-        _storage = storage;
-        _database = database;
-        _extractor = extractor;
-        _config = config;
         _libraryManager = libraryManager;
         _logger = logger;
+
+        // Emby 4.8 does not support registering custom services in DI,
+        // so we access them through the Plugin singleton
+        var plugin = Plugin.Instance;
+        _storage = plugin.Storage;
+        _database = plugin.Database;
+        _extractor = plugin.Extractor;
+        _config = plugin.PluginConfig;
     }
 
     [HttpGet("{itemId}/Frames")]

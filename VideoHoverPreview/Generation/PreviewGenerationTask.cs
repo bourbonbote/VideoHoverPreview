@@ -8,6 +8,7 @@ using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Model.Tasks;
 using Microsoft.Extensions.Logging;
+using VideoHoverPreview.Api;
 using VideoHoverPreview.Configuration;
 using VideoHoverPreview.Storage;
 
@@ -16,10 +17,11 @@ namespace VideoHoverPreview.Generation;
 public class PreviewGenerationTask : IScheduledTask
 {
     private readonly ILibraryManager _libraryManager;
+    private readonly ILogger<PreviewGenerationTask> _logger;
+
     private readonly DatabaseManager _database;
     private readonly FrameExtractor _extractor;
     private readonly PluginConfiguration _config;
-    private readonly ILogger<PreviewGenerationTask> _logger;
 
     public string Name => "Generate Video Hover Previews";
     public string Key => "VideoHoverPreview";
@@ -28,16 +30,17 @@ public class PreviewGenerationTask : IScheduledTask
 
     public PreviewGenerationTask(
         ILibraryManager libraryManager,
-        DatabaseManager database,
-        FrameExtractor extractor,
-        PluginConfiguration config,
         ILogger<PreviewGenerationTask> logger)
     {
         _libraryManager = libraryManager;
-        _database = database;
-        _extractor = extractor;
-        _config = config;
         _logger = logger;
+
+        // Emby 4.8 does not support registering custom services in DI,
+        // so we access them through the Plugin singleton
+        var plugin = Plugin.Instance;
+        _database = plugin.Database;
+        _extractor = plugin.Extractor;
+        _config = plugin.PluginConfig;
     }
 
     public async Task Execute(CancellationToken cancellationToken, IProgress<double> progress)
