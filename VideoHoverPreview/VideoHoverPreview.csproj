@@ -32,16 +32,8 @@
       <HintPath>$(EmbyServerPath)\Microsoft.Extensions.Logging.Abstractions.dll</HintPath>
       <Private>false</Private>
     </Reference>
-    <Reference Include="Microsoft.AspNetCore.Mvc.Core">
-      <HintPath>$(EmbyServerPath)\Microsoft.AspNetCore.Mvc.Core.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    <Reference Include="Microsoft.AspNetCore.Mvc.Abstractions">
-      <HintPath>$(EmbyServerPath)\Microsoft.AspNetCore.Mvc.Abstractions.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    <Reference Include="Microsoft.Net.Http.Headers">
-      <HintPath>$(EmbyServerPath)\Microsoft.Net.Http.Headers.dll</HintPath>
+    <Reference Include="System.IO.Pipelines">
+      <HintPath>$(EmbyServerPath)\System.IO.Pipelines.dll</HintPath>
       <Private>false</Private>
     </Reference>
   </ItemGroup>
