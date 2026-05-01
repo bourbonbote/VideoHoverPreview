@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net6.0</TargetFramework>
+    <AssemblyName>VideoHoverPreview</AssemblyName>
+    <RootNamespace>VideoHoverPreview</RootNamespace>
+    <Version>1.0.0.0</Version>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="6.0.*" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Emby server DLLs — reference from Emby installation -->
+    <!-- IMPORTANT: The actual DLL name is MediaBrowser.Controller.dll NOT MediaBrowser.Server.Core.dll -->
+    <Reference Include="MediaBrowser.Common">
+      <HintPath>D:\embyserver-win-x64-4.8.11.0\system\MediaBrowser.Common.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="MediaBrowser.Controller">
+      <HintPath>D:\embyserver-win-x64-4.8.11.0\system\MediaBrowser.Controller.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="MediaBrowser.Model">
+      <HintPath>D:\embyserver-win-x64-4.8.11.0\system\MediaBrowser.Model.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Web\hover-preview.js" />
+    <EmbeddedResource Include="Web\hover-preview.css" />
+  </ItemGroup>
+
+</Project>
