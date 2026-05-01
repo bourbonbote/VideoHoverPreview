@@ -41,6 +41,7 @@
   <ItemGroup>
     <EmbeddedResource Include="Web\hover-preview.js" />
     <EmbeddedResource Include="Web\hover-preview.css" />
+    <EmbeddedResource Include="Web\config.html" />
   </ItemGroup>
 
 </Project>

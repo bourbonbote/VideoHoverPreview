@@ -80,6 +80,7 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasPluginConfiguration
             // Write static files from embedded resources
             WriteEmbeddedResource("Web.hover-preview.js", Path.Combine(webDir, "hover-preview.js"));
             WriteEmbeddedResource("Web.hover-preview.css", Path.Combine(webDir, "hover-preview.css"));
+            WriteEmbeddedResource("Web.config.html", Path.Combine(webDir, "vhp-config.html"));
 
             var html = File.ReadAllText(indexPath);
 
