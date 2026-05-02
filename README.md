@@ -1,10 +1,10 @@
 # Video Hover Preview — Emby 插件
 
-鼠标悬停在视频缩略图上时自动播放预览片段（MP4），类似 YouTube 的悬停预览。
+鼠标悬停在视频缩略图上时自动播放预览片段（MP4），类似 YouTube 的悬停预览。默认每5分钟采样一次，一次采样2秒，可在配置文件中修改
 
 ## 安装
 
-1. 将 `VideoHoverPreview.dll` 放入 Emby 的插件目录：`{ProgramData}\plugins\`
+1. 将 `VideoHoverPreview.dll` 放入 Emby 的插件目录：`{ProgramData}\plugins\`，比如emby的安装位置为`D:\embyserver-win-x64-4.8.11.0`，那么`{ProgramData}`就为`D:\embyserver-win-x64-4.8.11.0\programdata\plugins`
 2. 重启 Emby Server
 
 首次启动自动完成：配置生成、存储目录创建、web 联结建立、定时任务注册。
@@ -60,12 +60,9 @@
 
 ## 卸载
 
-1. 停止 Emby Server
-2. 删除 `{ProgramData}\plugins\VideoHoverPreview.dll`
-3. 运行 `uninstall_vhp.bat`（或手动删除 `dashboard-ui\hover-preview.js`、`hover-preview.css`、`vhp-frames` 联结、`index.html` 中的注入标签）
-4. 重启 Emby
+1. 在emby的插件那里会有`VideoHoverPreview`,点击卸载即可
+2. 重启 Emby
 
-> 如果仅删除 DLL 未清理 web 文件，预览功能会在 2 分钟内自动失效（心跳检测机制）。
 
 ## 技术架构
 
