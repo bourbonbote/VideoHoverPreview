@@ -8,7 +8,6 @@ using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Model.Logging;
 using MediaBrowser.Model.Tasks;
-using VideoHoverPreview.Configuration;
 using VideoHoverPreview.Storage;
 
 namespace VideoHoverPreview.Generation;
@@ -20,7 +19,7 @@ public class PreviewGenerationTask : IScheduledTask
 
     public string Name => "Generate Video Hover Previews";
     public string Key => "VideoHoverPreview";
-    public string Description => "Extract keyframes from videos without previews using FFmpeg.";
+    public string Description => "Generate MP4 hover previews for all videos.";
     public string Category => "Video Hover Preview";
 
     public PreviewGenerationTask(
@@ -29,22 +28,14 @@ public class PreviewGenerationTask : IScheduledTask
     {
         _libraryManager = libraryManager;
         _logger = logManager.GetLogger("VideoHoverPreview");
-
-        // Emby can't inject custom plugin services; access via Plugin.Instance
     }
 
     public async Task Execute(CancellationToken cancellationToken, IProgress<double> progress)
     {
         var plugin = Plugin.Instance;
-        var config = plugin.PluginConfig;
+        var config = plugin.Config;
         var database = plugin.Database;
         var extractor = plugin.Extractor;
-
-        if (!config.IsEnabled)
-        {
-            _logger.Info("Storage path not configured, skipping generation");
-            return;
-        }
 
         var videos = _libraryManager
             .GetItemList(new InternalItemsQuery
@@ -63,17 +54,18 @@ public class PreviewGenerationTask : IScheduledTask
         {
             cancellationToken.ThrowIfCancellationRequested();
             var video = videos[i];
-            var itemId = video.Id.ToString("N");
+            var itemId = video.InternalId.ToString();
 
             var record = await database.GetRecordAsync(itemId);
-            if (record is { Status: PreviewStatus.Ready })
+            var previewExists = Plugin.Instance.Storage.PreviewExists(itemId);
+            if (record is { Status: PreviewStatus.Ready } && previewExists)
             {
                 progress.Report((double)(i + 1) / total);
                 continue;
             }
 
             _logger.Info("[{0}/{1}] Generating preview: {2}", i + 1, total, video.Path);
-            var result = await extractor.ExtractFramesAsync(itemId, video.Path, config);
+            var result = await extractor.GeneratePreviewAsync(itemId, video.Path, config);
 
             if (result.Success)
                 await database.UpsertStatusAsync(itemId, PreviewStatus.Ready, result.FrameCount);

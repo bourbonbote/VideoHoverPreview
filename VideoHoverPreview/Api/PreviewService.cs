@@ -20,20 +20,18 @@ namespace VideoHoverPreview.Api;
 
 // === Request/Response DTOs ===
 
-[Route("/Plugin/VideoHoverPreview/{ItemId}/Frames", "GET")]
-public class GetFramesRequest : IReturn<GetFramesResponse>
+[Route("/Plugin/VideoHoverPreview/{ItemId}/Preview", "GET")]
+public class GetPreviewRequest : IReturn<GetPreviewResponse>
 {
     public string ItemId { get; set; } = string.Empty;
 }
 
-public class GetFramesResponse
+public class GetPreviewResponse
 {
     public string ItemId { get; set; } = string.Empty;
-    public int FrameCount { get; set; }
-    public int FrameWidth { get; set; }
+    public string PreviewUrl { get; set; } = string.Empty;
+    public int ClipCount { get; set; }
     public double Duration { get; set; }
-    public int IntervalMs { get; set; }
-    public List<string> Frames { get; set; } = new();
 }
 
 [Route("/Plugin/VideoHoverPreview/Script", "GET")]
@@ -52,7 +50,7 @@ public class StatusResponse
 {
     public string ItemId { get; set; } = string.Empty;
     public string Status { get; set; } = string.Empty;
-    public int FrameCount { get; set; }
+    public int ClipCount { get; set; }
 }
 
 [Route("/Plugin/VideoHoverPreview/{ItemId}/Generate", "POST")]
@@ -61,7 +59,6 @@ public class GenerateRequest : IReturn<StatusResponse>
     public string ItemId { get; set; } = string.Empty;
 }
 
-// === Config DTOs ===
 [Route("/Plugin/VideoHoverPreview/Config", "GET")]
 public class GetConfigRequest : IReturn<object> { }
 
@@ -69,14 +66,6 @@ public class GetConfigRequest : IReturn<object> { }
 public class SetConfigRequest : IReturn<object>
 {
     public string StoragePath { get; set; } = string.Empty;
-}
-
-// === Frame endpoint DTO ===
-[Route("/Plugin/VideoHoverPreview/{ItemId}/Frame/{Index}", "GET")]
-public class GetFrameRequest : IReturn<byte[]>
-{
-    public string ItemId { get; set; } = string.Empty;
-    public int Index { get; set; }
 }
 
 // === Helper: wraps string/byte content with content type for IHttpResult ===
@@ -113,34 +102,25 @@ internal class HttpContentResult : IHttpResult, IAsyncStreamWriter
 
 // === Service ===
 
-public class PreviewService : BaseApiService
+public class PreviewService : BaseApiService, IService
 {
     private StorageManager Storage => Plugin.Instance.Storage;
     private DatabaseManager Database => Plugin.Instance.Database;
     private FrameExtractor Extractor => Plugin.Instance.Extractor;
-    private Configuration.PluginConfiguration Config => Plugin.Instance.PluginConfig;
+    private Configuration.AppConfig Config => Plugin.Instance.Config;
 
-    public object Get(GetFramesRequest request)
+    public object Get(GetPreviewRequest request)
     {
-        if (!Config.IsEnabled)
-            return Error(HttpStatusCode.ServiceUnavailable, "Preview feature not enabled. Configure storage path first.");
-
         var meta = Storage.ReadMetaAsync(request.ItemId).GetAwaiter().GetResult();
-        if (meta == null)
+        if (meta == null || !Storage.PreviewExists(request.ItemId))
             return Error(HttpStatusCode.NotFound, "No preview generated for this video");
 
-        var framePaths = Storage.GetFramePaths(request.ItemId);
-        var frames = framePaths.Select((_, i) =>
-            $"/Plugin/VideoHoverPreview/{request.ItemId}/Frame/{i + 1}").ToList();
-
-        return new GetFramesResponse
+        return new GetPreviewResponse
         {
             ItemId = meta.ItemId,
-            FrameCount = meta.FrameCount,
-            FrameWidth = meta.Width,
-            Duration = meta.DurationSeconds,
-            IntervalMs = meta.IntervalMs,
-            Frames = frames
+            PreviewUrl = $"/web/vhp-frames/{request.ItemId}/preview.mp4",
+            ClipCount = meta.FrameCount,
+            Duration = meta.DurationSeconds
         };
     }
 
@@ -160,19 +140,6 @@ public class PreviewService : BaseApiService
         return new HttpContentResult(content, "text/css");
     }
 
-    public async Task<object> Get(GetFrameRequest request)
-    {
-        var path = Storage.GetFramePath(request.ItemId, request.Index);
-        if (!File.Exists(path))
-            return Error(HttpStatusCode.NotFound, "Frame not found");
-
-        var response = Request.Response;
-        response.ContentType = "image/jpeg";
-        await response.TransmitFile(path, 0, -1, FileShareMode.Read, Request.CancellationToken);
-        // Return empty result after TransmitFile to prevent double-write
-        return new HttpContentResult(Array.Empty<byte>(), "image/jpeg");
-    }
-
     public object Get(GetStatusRequest request)
     {
         var record = Database.GetRecordAsync(request.ItemId).GetAwaiter().GetResult();
@@ -182,31 +149,28 @@ public class PreviewService : BaseApiService
         {
             ItemId = request.ItemId,
             Status = record.Status.ToString(),
-            FrameCount = record.FrameCount
+            ClipCount = record.FrameCount
         };
     }
 
     public object Post(GenerateRequest request)
     {
-        if (!Config.IsEnabled)
-            return Error(HttpStatusCode.BadRequest, "Configure storage path first");
-
         var video = LibraryManager.GetItemList(new InternalItemsQuery
         {
             IncludeItemTypes = new[] { "Movie", "Episode", "Video" },
             IsVirtualItem = false
-        }).FirstOrDefault(v => v.Id.ToString("N") == request.ItemId);
+        }).FirstOrDefault(v => v.InternalId.ToString() == request.ItemId);
 
         if (video == null || string.IsNullOrEmpty(video.Path))
             return Error(HttpStatusCode.NotFound, "Video not found");
 
         Logger.Info("Manual generation triggered: {0}", request.ItemId);
-        var result = Extractor.ExtractFramesAsync(request.ItemId, video.Path, Config).GetAwaiter().GetResult();
+        var result = Extractor.GeneratePreviewAsync(request.ItemId, video.Path, Config).GetAwaiter().GetResult();
 
         if (result.Success)
         {
             Database.UpsertStatusAsync(request.ItemId, PreviewStatus.Ready, result.FrameCount).GetAwaiter().GetResult();
-            return new StatusResponse { ItemId = request.ItemId, Status = "Ready", FrameCount = result.FrameCount };
+            return new StatusResponse { ItemId = request.ItemId, Status = "Ready", ClipCount = result.FrameCount };
         }
 
         Database.UpsertStatusAsync(request.ItemId, PreviewStatus.Failed, errorMsg: result.Error).GetAwaiter().GetResult();
@@ -215,34 +179,25 @@ public class PreviewService : BaseApiService
 
     public object Get(GetConfigRequest request)
     {
-        var config = Plugin.Instance.PluginConfig;
+        var config = Plugin.Instance.Config;
         return new
         {
             storagePath = config.StoragePath,
-            preset = config.Preset.ToString(),
-            frameCount = config.FrameCount,
+            clipIntervalMinutes = config.ClipIntervalMinutes,
+            clipDurationSeconds = config.ClipDurationSeconds,
             frameWidth = config.FrameWidth,
-            jpegQuality = config.JpegQuality,
-            isEnabled = config.IsEnabled
+            skipStartPercent = config.SkipStartPercent,
+            skipEndPercent = config.SkipEndPercent
         };
     }
 
     public object Post(SetConfigRequest request)
     {
-        var plugin = Plugin.Instance;
-        var config = plugin.PluginConfig;
+        var config = Plugin.Instance.Config;
         config.StoragePath = request.StoragePath;
-
-        // Persist to XML
-        plugin.SaveConfiguration();
-
-        // Re-initialize storage/database with new path
-        plugin.ResetStorage();
-
-        return new { storagePath = config.StoragePath, isEnabled = config.IsEnabled };
+        Plugin.Instance.ResetStorage();
+        return new { storagePath = config.StoragePath };
     }
-
-    // --- helpers ---
 
     private static object Error(HttpStatusCode statusCode, string message)
     {

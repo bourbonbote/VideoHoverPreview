@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.IO;
 using MediaBrowser.Common.Configuration;
 using MediaBrowser.Common.Plugins;
@@ -14,18 +15,19 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasPluginConfiguration
     public const string PluginGuid = "a1b2c3d4-e5f6-7890-abcd-ef1234567890";
 
     public override string Name => PluginName;
-    public override string Description => "Auto-play video frame carousel preview on hover.";
+    public override string Description => "MP4 video hover preview on media cards.";
     public override Guid Id => Guid.Parse(PluginGuid);
 
     public static Plugin Instance { get; private set; } = null!;
-    private readonly IApplicationPaths _appPaths;
+    internal readonly IApplicationPaths AppPaths;
 
-    // Lazy-initialized services — Configuration (StoragePath) is not available in constructor
     private Storage.StorageManager? _storage;
     private Storage.DatabaseManager? _database;
     private Generation.FfmpegService? _ffmpeg;
     private Generation.FrameExtractor? _extractor;
+    private AppConfig? _config;
 
+    public AppConfig Config => _config ??= AppConfig.Load(AppPaths.ProgramDataPath);
     public Storage.StorageManager Storage => _storage ??= CreateStorage();
     public Storage.DatabaseManager Database => _database ??= CreateDatabase();
     public Generation.FfmpegService Ffmpeg => _ffmpeg ??= new Generation.FfmpegService();
@@ -38,24 +40,20 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasPluginConfiguration
         : base(appPaths, xmlSerializer)
     {
         Instance = this;
-        _appPaths = appPaths;
+        AppPaths = appPaths;
         InjectWebScript();
+        EnsureFrameLink();
     }
 
-    private Storage.StorageManager CreateStorage()
-    {
-        var path = !string.IsNullOrWhiteSpace(Configuration.StoragePath)
-            ? Configuration.StoragePath
-            : Path.Combine(Path.GetTempPath(), "VideoHoverPreview");
-        return new Storage.StorageManager(path);
-    }
+    private string StoragePath =>
+        !string.IsNullOrWhiteSpace(Config.StoragePath)
+            ? Config.StoragePath
+            : @"D:\embyserver-win-x64-4.8.11.0\preView";
 
+    private Storage.StorageManager CreateStorage() => new(StoragePath);
     private Storage.DatabaseManager CreateDatabase()
     {
-        var path = !string.IsNullOrWhiteSpace(Configuration.StoragePath)
-            ? Configuration.StoragePath
-            : Path.Combine(Path.GetTempPath(), "VideoHoverPreview");
-        var db = new Storage.DatabaseManager(path);
+        var db = new Storage.DatabaseManager(StoragePath);
         db.InitializeAsync().GetAwaiter().GetResult();
         return db;
     }
@@ -69,35 +67,53 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasPluginConfiguration
 
     public new void SaveConfiguration() => base.SaveConfiguration();
 
+    private void EnsureFrameLink()
+    {
+        try
+        {
+            var webDir = Path.Combine(AppPaths.ProgramSystemPath, "dashboard-ui");
+            var linkPath = Path.Combine(webDir, "vhp-frames");
+            var targetPath = StoragePath;
+            Directory.CreateDirectory(targetPath);
+
+            try
+            {
+                using var rm = Process.Start(new ProcessStartInfo("cmd.exe", $"/c rmdir \"{linkPath}\"")
+                { UseShellExecute = false, CreateNoWindow = true });
+                rm?.WaitForExit(3000);
+            }
+            catch { }
+
+            using var p = Process.Start(new ProcessStartInfo("cmd.exe", $"/c mklink /J \"{linkPath}\" \"{targetPath}\"")
+            { UseShellExecute = false, CreateNoWindow = true });
+            p?.WaitForExit(5000);
+        }
+        catch { }
+    }
+
     private void InjectWebScript()
     {
         try
         {
-            var webDir = Path.Combine(_appPaths.ProgramSystemPath, "dashboard-ui");
+            var webDir = Path.Combine(AppPaths.ProgramSystemPath, "dashboard-ui");
             var indexPath = Path.Combine(webDir, "index.html");
             if (!File.Exists(indexPath)) return;
 
-            // Write static files from embedded resources
             WriteEmbeddedResource("Web.hover-preview.js", Path.Combine(webDir, "hover-preview.js"));
             WriteEmbeddedResource("Web.hover-preview.css", Path.Combine(webDir, "hover-preview.css"));
-            WriteEmbeddedResource("Web.config.html", Path.Combine(webDir, "vhp-config.html"));
 
             var html = File.ReadAllText(indexPath);
 
-            // Clean up old-style injection if present
-            if (html.Contains("/Plugin/VideoHoverPreview/Script"))
-            {
-                html = html.Replace("<script src=\"/Plugin/VideoHoverPreview/Script\"></script>\n", "")
-                           .Replace("<link rel=\"stylesheet\" href=\"/Plugin/VideoHoverPreview/Style\">\n", "");
-            }
+            html = html.Replace("<script src=\"/Plugin/VideoHoverPreview/Script\"></script>\n", "")
+                       .Replace("<link rel=\"stylesheet\" href=\"/Plugin/VideoHoverPreview/Style\">\n", "");
 
-            // Inject script/style tags into index.html
             const string scriptTag = "<script src=\"/web/hover-preview.js\"></script>";
             const string styleTag = "<link rel=\"stylesheet\" href=\"/web/hover-preview.css\">";
 
-            if (html.Contains(scriptTag)) return;
+            html = html.Replace(scriptTag, "").Replace(styleTag, "");
+            while (html.Contains("\n\n\n")) html = html.Replace("\n\n\n", "\n\n");
 
-            var injected = html.Replace("</head>", $"{scriptTag}\n{styleTag}\n</head>");
+            var injected = html.Replace("</head>", $"\n{scriptTag}\n{styleTag}\n</head>");
             File.WriteAllText(indexPath, injected);
         }
         catch { }
@@ -105,12 +121,56 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasPluginConfiguration
 
     private void WriteEmbeddedResource(string resourceName, string outputPath)
     {
-        if (File.Exists(outputPath)) return; // Don't overwrite - users may customize
         var assembly = GetType().Assembly;
         var fullName = $"{assembly.GetName().Name}.{resourceName}";
         using var stream = assembly.GetManifestResourceStream(fullName);
         if (stream == null) return;
         using var reader = new StreamReader(stream);
-        File.WriteAllText(outputPath, reader.ReadToEnd());
+        var content = reader.ReadToEnd();
+
+        if (File.Exists(outputPath))
+        {
+            var existing = File.ReadAllText(outputPath);
+            if (existing == content) return;
+        }
+        File.WriteAllText(outputPath, content);
+    }
+
+    public static void CleanupWebInjection(IApplicationPaths appPaths)
+    {
+        try
+        {
+            var webDir = Path.Combine(appPaths.ProgramSystemPath, "dashboard-ui");
+            var files = new[] { "hover-preview.js", "hover-preview.css" };
+            foreach (var f in files)
+            {
+                var path = Path.Combine(webDir, f);
+                if (File.Exists(path)) File.Delete(path);
+            }
+
+            var linkPath = Path.Combine(webDir, "vhp-frames");
+            try
+            {
+                if (Directory.Exists(linkPath))
+                    Directory.Delete(linkPath, false);
+            }
+            catch
+            {
+                try { Process.Start("cmd.exe", $"/c rmdir \"{linkPath}\""); } catch { }
+            }
+
+            var indexPath = Path.Combine(webDir, "index.html");
+            if (File.Exists(indexPath))
+            {
+                var html = File.ReadAllText(indexPath);
+                html = html.Replace("<script src=\"/web/hover-preview.js\"></script>", "")
+                           .Replace("<link rel=\"stylesheet\" href=\"/web/hover-preview.css\">", "")
+                           .Replace("<script src=\"/Plugin/VideoHoverPreview/Script\"></script>\n", "")
+                           .Replace("<link rel=\"stylesheet\" href=\"/Plugin/VideoHoverPreview/Style\">\n", "");
+                while (html.Contains("\n\n\n")) html = html.Replace("\n\n\n", "\n\n");
+                File.WriteAllText(indexPath, html);
+            }
+        }
+        catch { }
     }
 }

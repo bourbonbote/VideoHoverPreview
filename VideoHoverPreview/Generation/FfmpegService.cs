@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Threading.Tasks;
@@ -24,14 +25,31 @@ public class FfmpegService
         catch { return false; }
     }
 
-    public async Task<FrameResult> ExtractFrameAsync(
+    public async Task<FrameResult> ExtractClipAsync(
         string videoPath, string outputPath,
-        TimeSpan timestamp, int width, int quality)
+        TimeSpan startTime, double durationSeconds, int width)
     {
-        var args = $"-ss {timestamp.TotalSeconds:F3} -i \"{videoPath}\" " +
-                   $"-vframes 1 -s {width}x-1 -q:v {quality} " +
-                   $"\"{outputPath}\" -y";
-        return await RunAsync(args, timeoutMs: 30000);
+        var args = $"-ss {startTime.TotalSeconds:F3} -t {durationSeconds:F3} -i \"{videoPath}\" " +
+                   $"-vf \"scale={width}:-2:flags=lanczos,format=yuv420p\" " +
+                   $"-an -c:v libx264 -preset ultrafast -crf 28 " +
+                   $"-movflags +faststart \"{outputPath}\" -y";
+        return await RunAsync(args, timeoutMs: 60000);
+    }
+
+    public async Task<FrameResult> ConcatClipsAsync(
+        List<string> clipPaths, string outputPath)
+    {
+        var listPath = outputPath + ".txt";
+        var lines = new List<string>();
+        foreach (var p in clipPaths)
+            lines.Add($"file '{p.Replace("'", "'\\''")}'");
+        await File.WriteAllTextAsync(listPath, string.Join("\n", lines));
+
+        var args = $"-f concat -safe 0 -i \"{listPath}\" -c copy \"{outputPath}\" -y";
+        var result = await RunAsync(args, timeoutMs: 120000);
+
+        try { File.Delete(listPath); } catch { }
+        return result;
     }
 
     public async Task<double?> GetDurationAsync(string videoPath)

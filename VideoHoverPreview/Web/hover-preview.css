@@ -1,60 +1,10 @@
-.vhp-overlay {
-  position: absolute;
-  top: 0; left: 0; right: 0; bottom: 0;
-  z-index: 999;
+.vhp-video {
+  position: fixed;
+  width: 390px; height: 250px;
+  object-fit: contain;
+  z-index: 99999;
   background: #000;
-  overflow: hidden;
-  border-radius: inherit;
+  border-radius: 8px;
+  box-shadow: 0 4px 24px rgba(0,0,0,0.8);
   pointer-events: none;
-}
-.vhp-overlay canvas {
-  width: 100%; height: 100%;
-  object-fit: cover;
-}
-.vhp-loading {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 100%;
-  color: rgba(255,255,255,0.6);
-  font-size: 13px;
-}
-.vhp-spinner {
-  width: 28px; height: 28px;
-  border: 2px solid rgba(255,255,255,0.15);
-  border-top-color: rgba(255,255,255,0.6);
-  border-radius: 50%;
-  animation: vhp-spin 0.7s linear infinite;
-  margin-right: 8px;
-}
-@keyframes vhp-spin {
-  to { transform: rotate(360deg); }
-}
-.vhp-progress {
-  position: absolute;
-  bottom: 0; left: 0; right: 0;
-  height: 3px;
-  display: flex; gap: 1px;
-  padding: 0 1px;
-  box-sizing: border-box;
-  background: rgba(0,0,0,0.3);
-}
-.vhp-progress-segment {
-  flex: 1; height: 100%;
-  background: rgba(255,255,255,0.25);
-  border-radius: 1px;
-  transition: background 0.1s;
-}
-.vhp-progress-segment.active {
-  background: rgba(255,255,255,0.8);
-  box-shadow: 0 0 3px rgba(255,255,255,0.4);
-}
-.vhp-timestamp {
-  position: absolute;
-  top: 6px; right: 8px;
-  font-size: 11px; color: #fff;
-  background: rgba(0,0,0,0.6);
-  border-radius: 3px;
-  padding: 1px 6px;
-  font-family: monospace;
 }

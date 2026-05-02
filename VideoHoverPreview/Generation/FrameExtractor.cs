@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Threading.Tasks;
 using VideoHoverPreview.Configuration;
 using VideoHoverPreview.Storage;
@@ -17,13 +18,15 @@ public class FrameExtractor
         _storage = storage;
     }
 
-    public async Task<ExtractResult> ExtractFramesAsync(
-        string itemId, string videoPath, PluginConfiguration config)
+    public async Task<ExtractResult> GeneratePreviewAsync(
+        string itemId, string videoPath, AppConfig config)
     {
-        config.ApplyPreset();
-        var frameCount = config.FrameCount;
         var width = config.FrameWidth;
-        var quality = config.JpegQuality;
+        if (width <= 0) width = 480;
+        var clipInterval = config.ClipIntervalMinutes * 60.0;
+        var clipDuration = (double)config.ClipDurationSeconds;
+        if (clipInterval <= 0) clipInterval = 300;
+        if (clipDuration <= 0) clipDuration = 2;
 
         var duration = await _ffmpeg.GetDurationAsync(videoPath);
         if (duration == null)
@@ -31,47 +34,49 @@ public class FrameExtractor
 
         var effectiveStart = duration.Value * (config.SkipStartPercent / 100.0);
         var effectiveEnd = duration.Value * (1.0 - config.SkipEndPercent / 100.0);
-        if (effectiveEnd - effectiveStart <= 0)
+        var effectiveDuration = effectiveEnd - effectiveStart;
+        if (effectiveDuration <= 0)
             return ExtractResult.Fail(itemId, "Effective duration is zero");
 
-        var timestamps = config.Sampling switch
-        {
-            SamplingStrategy.Uniform => UniformTimestamps(effectiveStart, effectiveEnd, frameCount),
-            SamplingStrategy.FixedInterval => FixedIntervalTimestamps(effectiveStart, effectiveEnd, config.FixedIntervalSeconds),
-            _ => UniformTimestamps(effectiveStart, effectiveEnd, frameCount)
-        };
+        var clipCount = Math.Max(1, (int)Math.Ceiling(duration.Value / clipInterval));
+        var step = effectiveDuration / clipCount;
 
         _storage.EnsureItemDir(itemId);
-        for (int i = 0; i < timestamps.Count; i++)
+        var tempDir = _storage.GetItemDir(itemId);
+        var clipPaths = new List<string>();
+
+        for (int i = 0; i < clipCount; i++)
         {
-            var outPath = _storage.GetFramePath(itemId, i + 1);
-            var result = await _ffmpeg.ExtractFrameAsync(
-                videoPath, outPath, TimeSpan.FromSeconds(timestamps[i]), width, quality);
+            var startTime = effectiveStart + step * i + (step - clipDuration) / 2.0;
+            if (startTime + clipDuration > effectiveEnd)
+                startTime = effectiveEnd - clipDuration;
+            if (startTime < effectiveStart)
+                startTime = effectiveStart;
+
+            var clipPath = Path.Combine(tempDir, $"clip_{i:D2}.mp4");
+            var result = await _ffmpeg.ExtractClipAsync(
+                videoPath, clipPath, TimeSpan.FromSeconds(startTime), clipDuration, width);
             if (result.ExitCode != 0)
-                return ExtractResult.Fail(itemId, $"Frame {i + 1}/{timestamps.Count} extraction failed: {result.StdError}");
+                return ExtractResult.Fail(itemId, $"Clip {i + 1}/{clipCount} failed: {result.StdError}");
+            clipPaths.Add(clipPath);
+        }
+
+        // Concat clips into preview.mp4
+        var previewPath = Path.Combine(tempDir, "preview.mp4");
+        var concatResult = await _ffmpeg.ConcatClipsAsync(clipPaths, previewPath);
+        if (concatResult.ExitCode != 0)
+            return ExtractResult.Fail(itemId, $"Concat failed: {concatResult.StdError}");
+
+        // Clean up temp clips
+        foreach (var p in clipPaths)
+        {
+            try { File.Delete(p); } catch { }
         }
 
         var meta = new FrameMetadata(itemId, DateTime.UtcNow.ToString("o"),
-            timestamps.Count, width, 0, duration.Value, 120);
+            clipCount, width, 0, duration.Value, 300);
         await _storage.SaveMetaAsync(itemId, meta);
-        return ExtractResult.Ok(itemId, timestamps.Count);
-    }
-
-    private static List<double> UniformTimestamps(double start, double end, int count)
-    {
-        var list = new List<double>(count);
-        var step = (end - start) / count;
-        for (int i = 0; i < count; i++)
-            list.Add(start + step * (i + 0.5));
-        return list;
-    }
-
-    private static List<double> FixedIntervalTimestamps(double start, double end, int intervalSeconds)
-    {
-        var list = new List<double>();
-        for (double t = start; t < end; t += intervalSeconds)
-            list.Add(t);
-        return list;
+        return ExtractResult.Ok(itemId, clipCount);
     }
 }
 

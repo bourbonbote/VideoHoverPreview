@@ -3,189 +3,128 @@
   if (window.__vhp_loaded) return;
   window.__vhp_loaded = true;
 
-  var HOVER_DELAY = 200;
-  var FRAME_INTERVAL = 120;
-  var LOAD_TIMEOUT = 1500;
+  var HOVER_DELAY = 300;
   var hoverTimer = null;
-  var activeOverlay = null;
-  var activeAbort = null;
+  var currentCard = null;
+  var videoCache = new WeakMap();
 
-  // === helpers ===
-  function findCard(el) {
-    var node = el;
-    while (node && node !== document.body) {
-      var cls = node.className || '';
-      if (typeof cls === 'string' && (cls.indexOf('card') >= 0 || cls.indexOf('Card') >= 0 || cls.indexOf('item') >= 0 || cls.indexOf('Item') >= 0)) {
-        return node;
-      }
-      node = node.parentElement;
-    }
-    return null;
+  function hideVideo(entry) {
+    entry.video.pause();
+    entry.video.style.display = 'none';
   }
 
-  function getItemId(card) {
-    return card.getAttribute('data-id') || card.getAttribute('data-itemid') ||
-           card.getAttribute('data-itemId') || card.getAttribute('data-serverid') || '';
+  function showVideo(entry) {
+    entry.video.style.display = '';
+    entry.video.play();
   }
 
-  function destroyOverlay() {
-    if (activeOverlay) {
-      if (activeOverlay._destroy) activeOverlay._destroy();
-      activeOverlay.remove();
-      activeOverlay = null;
-    }
-    if (activeAbort) { activeAbort.abort(); activeAbort = null; }
+  function destroyVideo(entry) {
+    entry.video.pause();
+    entry.video.removeAttribute('src');
+    entry.video.load();
+    entry.video.remove();
+    videoCache.delete(entry.card);
   }
 
-  // === carousel ===
-  function startCarousel(canvas, frameUrls, data, progressEl, tsEl) {
-    var ctx = canvas.getContext('2d');
-    var images = [];
-    var currentIndex = 0;
-    var timer = null;
-    var segs = progressEl.querySelectorAll('.vhp-progress-segment');
-    var totalDuration = data.duration || 0;
-    var frameCount = data.frameCount || frameUrls.length;
-
-    frameUrls.forEach(function (url, i) {
-      var img = new Image();
-      img.onload = function () {
-        if (images.filter(function(x){return x&&x.complete;}).length === 1) {
-          drawFrame(0);
-          schedule();
-        }
-      };
-      img.onerror = function () {};
-      img.src = url;
-      images[i] = img;
-    });
-
-    function drawFrame(index) {
-      var img = images[index];
-      if (!img || !img.complete) return;
-      canvas.width = img.naturalWidth || canvas.width;
-      canvas.height = img.naturalHeight || canvas.height;
-      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      for (var s = 0; s < segs.length; s++) {
-        segs[s].className = 'vhp-progress-segment' + (s === index ? ' active' : '');
+  function getOrCreateVideo(card, itemId) {
+    var entry = videoCache.get(card);
+    if (entry) {
+      if (entry.itemId === itemId) {
+        showVideo(entry);
+        return;
       }
-      if (totalDuration > 0) {
-        var sec = (totalDuration / frameCount) * (index + 0.5);
-        var m = Math.floor(sec / 60);
-        var s = Math.floor(sec % 60);
-        tsEl.textContent = m + ':' + (s < 10 ? '0' : '') + s;
-      }
+      destroyVideo(entry);
     }
 
-    function schedule() {
-      timer = setInterval(function () {
-        currentIndex = (currentIndex + 1) % frameUrls.length;
-        drawFrame(currentIndex);
-      }, data.intervalMs || FRAME_INTERVAL);
-    }
+    var video = document.createElement('video');
+    video.className = 'vhp-video';
+    video.loop = true;
+    video.muted = true;
+    video.playsInline = true;
+    video.src = '/web/vhp-frames/' + itemId + '/preview.mp4';
 
-    activeOverlay._destroy = function () { clearInterval(timer); };
+    // Popup above card, bottom edge at card's vertical center, horizontally centered
+    var cr = card.getBoundingClientRect();
+    var left = cr.left + (cr.width - 390) / 2;
+    var top = cr.top + cr.height / 2 - 250;
+    if (top < 10) top = 10;
+    if (left < 10) left = 10;
+    if (left + 390 > window.innerWidth - 10) left = window.innerWidth - 400;
+    video.style.left = left + 'px';
+    video.style.top = top + 'px';
+
+    document.body.appendChild(video);
+
+    video.oncanplay = function () { video.play(); };
+    video.onerror = function () {
+      videoCache.delete(card);
+      video.remove();
+    };
+
+    videoCache.set(card, { card: card, video: video, itemId: itemId });
   }
 
-  function createOverlay(card, data, frames) {
-    destroyOverlay();
-    var pos = window.getComputedStyle(card).position;
-    if (pos === 'static') card.style.position = 'relative';
-
-    var overlay = document.createElement('div');
-    overlay.className = 'vhp-overlay';
-
-    var canvas = document.createElement('canvas');
-    canvas.width = data.frameWidth || 320;
-    canvas.height = Math.round(canvas.width / 1.78);
-    overlay.appendChild(canvas);
-
-    var progress = document.createElement('div');
-    progress.className = 'vhp-progress';
-    for (var i = 0; i < frames.length; i++) {
-      var seg = document.createElement('div');
-      seg.className = 'vhp-progress-segment';
-      progress.appendChild(seg);
-    }
-    overlay.appendChild(progress);
-
-    var ts = document.createElement('div');
-    ts.className = 'vhp-timestamp';
-    overlay.appendChild(ts);
-
-    card.appendChild(overlay);
-    activeOverlay = overlay;
-    startCarousel(canvas, frames, data, progress, ts);
+  function onCardHover(card, itemId) {
+    fetch('/web/vhp-frames/' + itemId + '/meta.json')
+      .then(function (r) { return r.ok ? r.json() : Promise.reject(); })
+      .then(function (meta) {
+        if (meta) getOrCreateVideo(card, itemId);
+      })
+      .catch(function () {});
   }
 
-  function getApiToken() {
-    try {
-      // Try Emby's ApiClient
-      if (window.ApiClient && window.ApiClient._serverInfo && window.ApiClient._serverInfo.AccessToken) {
-        return window.ApiClient._serverInfo.AccessToken;
-      }
-      // Try Emby credentials
-      if (window.credentials && window.credentials.token) {
-        return window.credentials.token;
-      }
-    } catch(e) {}
+  function getItemId(el) {
+    var id = el.getAttribute('data-id') || el.getAttribute('data-itemid') ||
+             el.getAttribute('data-itemId') || el.getAttribute('data-serverid');
+    if (id) return id;
+    var imgs = el.querySelectorAll('img');
+    for (var i = 0; i < imgs.length; i++) {
+      var s = imgs[i].src || imgs[i].getAttribute('data-src') || '';
+      var m = s.match(/\/Items\/(\d+)\/Images\//);
+      if (m) return m[1];
+    }
     return '';
   }
 
-  // === hover entry ===
-  function onCardHover(card) {
-    var itemId = getItemId(card);
-    if (!itemId) return;
-    var controller = new AbortController();
-    activeAbort = controller;
-
-    var timeout = new Promise(function (_, reject) {
-      setTimeout(function () { reject(new Error('timeout')); }, LOAD_TIMEOUT);
-    });
-    var token = getApiToken();
-    var headers = {};
-    if (token) { headers['X-Emby-Token'] = token; }
-
-    var fetchPromise = fetch('/Plugin/VideoHoverPreview/' + itemId + '/Frames', {
-      signal: controller.signal,
-      headers: headers
-    }).then(function (r) { return r.ok ? r.json() : Promise.reject(); });
-
-    Promise.race([fetchPromise, timeout])
-      .then(function (data) {
-        if (data && data.frames && data.frames.length > 0) {
-          createOverlay(card, data, data.frames);
+  function init() {
+    document.addEventListener('mouseover', function (e) {
+      var el = e.target;
+      var vw = window.innerWidth;
+      while (el && el !== document.body) {
+        var cls = (el.className || '').toString();
+        var isCardLike = cls.indexOf('cardBox') >= 0 || cls.indexOf('card ') >= 0 ||
+                         cls.indexOf('cardScalable') >= 0 || el.tagName === 'A';
+        if (isCardLike) {
+          var id = getItemId(el);
+          var rect = el.getBoundingClientRect();
+          if (id && rect.width < vw * 0.8) {
+            if (currentCard === el) return;
+            if (currentCard) {
+              var prev = videoCache.get(currentCard);
+              if (prev) hideVideo(prev);
+            }
+            currentCard = el;
+            clearTimeout(hoverTimer);
+            hoverTimer = setTimeout(function () { onCardHover(el, id); }, HOVER_DELAY);
+            return;
+          }
         }
-      })
-      .catch(function () { destroyOverlay(); });
+        el = el.parentElement;
+      }
+    });
+
+    document.addEventListener('mouseout', function (e) {
+      if (!currentCard) return;
+      var rel = e.relatedTarget;
+      var entry = videoCache.get(currentCard);
+      // Don't hide if moving into the popup video or back into the card
+      if (rel && (currentCard === rel || currentCard.contains(rel) ||
+          (entry && (entry.video === rel || entry.video.contains(rel))))) return;
+      if (entry) hideVideo(entry);
+      currentCard = null;
+      if (hoverTimer) { clearTimeout(hoverTimer); hoverTimer = null; }
+    });
   }
 
-  function setupCard(card) {
-    if (card.__vhp_setup) return;
-    card.__vhp_setup = true;
-    card.addEventListener('mouseenter', function () {
-      hoverTimer = setTimeout(function () { onCardHover(card); }, HOVER_DELAY);
-    });
-    card.addEventListener('mouseleave', function () {
-      clearTimeout(hoverTimer);
-      destroyOverlay();
-    });
-  }
-
-  function scanCards() {
-    var all = document.querySelectorAll('.card, [class*="card"], [class*="Card"], [class*="item"], [class*="Item"]');
-    for (var i = 0; i < all.length; i++) {
-      if (getItemId(all[i])) setupCard(all[i]);
-    }
-  }
-
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', function () {
-      scanCards();
-      new MutationObserver(scanCards).observe(document.body, { childList: true, subtree: true });
-    });
-  } else {
-    scanCards();
-    new MutationObserver(scanCards).observe(document.body, { childList: true, subtree: true });
-  }
+  init();
 })();

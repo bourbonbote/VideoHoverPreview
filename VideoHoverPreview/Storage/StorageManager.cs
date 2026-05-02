@@ -1,6 +1,5 @@
 using System;
 using System.IO;
-using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
 
@@ -19,6 +18,7 @@ public record FrameMetadata(
 public class StorageManager
 {
     private readonly string _rootPath;
+    public string RootPath => _rootPath;
 
     public StorageManager(string rootPath)
     {
@@ -28,20 +28,11 @@ public class StorageManager
     public string GetItemDir(string itemId) =>
         Path.Combine(_rootPath, itemId);
 
-    public string GetFramePath(string itemId, int index) =>
-        Path.Combine(GetItemDir(itemId), $"{index:D3}.jpg");
+    public string GetPreviewPath(string itemId) =>
+        Path.Combine(GetItemDir(itemId), "preview.mp4");
 
     public string GetMetaPath(string itemId) =>
         Path.Combine(GetItemDir(itemId), "meta.json");
-
-    public string[] GetFramePaths(string itemId)
-    {
-        var dir = GetItemDir(itemId);
-        if (!Directory.Exists(dir)) return Array.Empty<string>();
-        return Directory.GetFiles(dir, "*.jpg")
-            .OrderBy(f => f)
-            .ToArray();
-    }
 
     public void EnsureItemDir(string itemId) =>
         Directory.CreateDirectory(GetItemDir(itemId));
@@ -60,6 +51,9 @@ public class StorageManager
         var json = await File.ReadAllTextAsync(path);
         return JsonSerializer.Deserialize<FrameMetadata>(json);
     }
+
+    public bool PreviewExists(string itemId) =>
+        File.Exists(GetPreviewPath(itemId));
 
     public void RemoveItemDir(string itemId)
     {
